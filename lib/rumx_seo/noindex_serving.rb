@@ -69,6 +69,20 @@ module ::DiscourseRUMXUTM
         Rails.logger.warn("discourse-rumx-utm noindex: topic header skipped: #{e.class}: #{e.message}")
       end
 
+      # Login, signup and password reset carry no content of their own. Members-
+      # only threads 302 anonymous visitors (and Googlebot) to /login, so Google
+      # indexed it and showed it for "rumx" from 19.10.2026 (GSC: 712
+      # impressions, 1 click in 28 days). StaticController#show ids per core routes.
+      STATIC_NOINDEX_IDS = %w[login signup password_reset].freeze
+
+      def apply_static!(controller)
+        request = controller.request
+        return unless request.get? || request.head?
+        add_noindex!(controller.response) if enabled? && STATIC_NOINDEX_IDS.include?(controller.params[:id].to_s)
+      rescue => e
+        Rails.logger.warn("discourse-rumx-utm noindex: static header skipped: #{e.class}: #{e.message}")
+      end
+
       def apply_category!(controller)
         request = controller.request
         return unless request.get? || request.head?

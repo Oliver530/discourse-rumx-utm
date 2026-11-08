@@ -540,6 +540,13 @@ begin
     err_flagged = get_or_err.(rv.(flagged_topic.relative_url))
     puts "  !! #{err_flagged}" if err_flagged
     check.("anon GET noindex-flagged public topic -> 200 + X-Robots-Tag noindex (v2.5.0 intact)", sess.response.status == 200 && sess.response.headers["X-Robots-Tag"] == "noindex", "#{sess.response.status} #{sess.response.headers["X-Robots-Tag"].inspect}")
+    %w[/login /signup /password-reset].each do |path|
+      err_static = get_or_err.(rv.(path))
+      puts "  !! #{err_static}" if err_static
+      check.("anon GET #{path} -> 200 + X-Robots-Tag noindex (2.6.7)", sess.response.status == 200 && sess.response.headers["X-Robots-Tag"].to_s.include?("noindex"), "#{sess.response.status} #{sess.response.headers["X-Robots-Tag"].inspect}")
+    end
+    sess.get rv.("/guidelines")
+    check.("anon GET /guidelines -> no X-Robots-Tag (only the three pages)", sess.response.headers["X-Robots-Tag"].nil?, sess.response.headers["X-Robots-Tag"].inspect)
 
     admin = User.where(admin: true, active: true).where("id > 0").order(:id).first
     token = UserAuthToken.generate!(user_id: admin.id, user_agent: "validate_live", client_ip: "127.0.0.1", path: "/")

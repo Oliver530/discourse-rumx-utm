@@ -1,6 +1,6 @@
 # name: discourse-rumx-utm
 # about: Linkifies RXID codes to rumx.com (server-side, crawlable; viewer-locale aware client-side) + adds UTM to external links + keeps AI translations fresh + rule-based noindex for stale/thin topics + login entry point for anonymous visitors on members-only content
-# version: 2.6.6
+# version: 2.6.7
 # authors: Oliver Gerhardt
 # url: https://github.com/Oliver530/discourse-rumx-utm
 
@@ -778,6 +778,11 @@ after_initialize do
     ::ListController.class_eval do
       after_action(only: ::DiscourseRUMXUTM::NoindexServing::CATEGORY_LIST_ACTIONS.map(&:to_sym)) do |controller|
         ::DiscourseRUMXUTM::NoindexServing.apply_category!(controller)
+      end
+    end
+    ::StaticController.class_eval do
+      after_action(only: [:show]) do |controller|
+        ::DiscourseRUMXUTM::NoindexServing.apply_static!(controller)
       end
     end
     ::Sitemap.prepend(::DiscourseRUMXUTM::SitemapExtension)
