@@ -96,6 +96,24 @@ all three.
    and everything outside the allowlist are untouched. Code:
    `lib/rumx_seo/anon_login_redirect.rb`; ops: [Anon login redirect](#anon-login-redirect-260).
 
+8. **Reply by email via Mailgun** (v2.7.0). Members kept replying to
+   notification mails; the reply went to `forum@` and never reached the other
+   member. Mailgun already receives mail for the forum's mail domain, so a
+   Mailgun route forwards `reply+<reply_key>@…` to
+   `POST /rumx/mailgun/inbound-mime`. The endpoint checks Mailgun's signature
+   like core's Mailgun webhook (same key, `mailgun_api_key` = Mailgun's HTTP
+   webhook signing key) and enqueues the mail exactly like
+   `/admin/email/handle_mail`; core's receiver does the rest (reply key, user,
+   PM or topic). No mail-receiver container, no port 25, no DNS change.
+   Settings: `reply_by_email_address` = `reply+%{reply_key}@<mail domain>`
+   (`forum+…` is rejected: without the key it equals `notification_email`),
+   `manual_polling_enabled` on, then `reply_by_email_enabled`. Rollback:
+   `reply_by_email_enabled` off AND point the Mailgun route back to the support
+   inbox — core keeps processing replies to reply keys already sent. Limits:
+   nginx in the container takes 10 MiB per request (≈ 6–7 MB of photos after
+   base64 + URL encoding); larger replies get 413 and Mailgun gives up after
+   8 hours. Rejections are visible under `/admin/email/rejected`.
+
 ## Agent prompts (not in this repo)
 
 Two agent copies on the forum carry prompt fixes; the matching site settings

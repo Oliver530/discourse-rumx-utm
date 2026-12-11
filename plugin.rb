@@ -1,6 +1,6 @@
 # name: discourse-rumx-utm
-# about: Linkifies RXID codes to rumx.com (server-side, crawlable; viewer-locale aware client-side) + adds UTM to external links + keeps AI translations fresh + rule-based noindex for stale/thin topics + login entry point for anonymous visitors on members-only content
-# version: 2.6.7
+# about: Linkifies RXID codes to rumx.com (server-side, crawlable; viewer-locale aware client-side) + adds UTM to external links + keeps AI translations fresh + rule-based noindex for stale/thin topics + login entry point for anonymous visitors on members-only content + reply-by-email intake from Mailgun
+# version: 2.7.0
 # authors: Oliver Gerhardt
 # url: https://github.com/Oliver530/discourse-rumx-utm
 
@@ -854,5 +854,71 @@ after_initialize do
   on(:post_process_localized_cooked) do |doc, post, localization|
     ::DiscourseRUMXUTM::UTMProcessor.process(doc)
     ::DiscourseRUMXUTM::UTMProcessor.linkify_rx_codes(doc)
+  end
+
+  # Reply by email (v2.7.0). Mailgun receives mail for reply+<reply_key>@ the
+  # mail domain and a route forwards it here. The URL ends in "mime", so
+  # Mailgun posts the raw message as body-mime plus timestamp/token/signature.
+  # Verified like core's Mailgun webhook (WebhooksController
+  # #valid_mailgun_signature?, same key SiteSetting.mailgun_api_key), then the
+  # same job as /admin/email/handle_mail. 406 makes Mailgun stop retrying;
+  # 503 in read-only mode makes it retry for up to 8 hours.
+  class ::RumxMailgunInboundController < ::ActionController::Base
+    include ::ReadOnlyMixin
+
+    # 8-bit mail must not be rejected as invalid UTF-8 while params are parsed.
+    param_encoding :create, "body-mime", Encoding::BINARY
+
+    skip_before_action :verify_authenticity_token
+    before_action :check_readonly_mode
+    before_action :block_if_readonly_mode
+
+    rescue_from(::Discourse::ReadOnly) { head :service_unavailable }
+
+    def create
+      return head(:not_acceptable) if !valid_signature?
+
+      raw = params["body-mime"]
+      raw = raw.read if raw.respond_to?(:read)
+      return head(:not_acceptable) if raw.blank?
+
+      # same as Admin::EmailController#handle_mail
+      raw = raw.dup.force_encoding("UTF-8")
+      raw = raw.encode("UTF-8", "ISO-8859-1") if !raw.valid_encoding?
+
+      ::Jobs.enqueue(:process_email, mail: raw, retry_on_rate_limit: true, source: "handle_mail")
+      head :ok
+    end
+
+    private
+
+    # ReadOnlyMixin asks for current_user in staff-writes-only mode.
+    def current_user
+      nil
+    end
+
+    def valid_signature?
+      key = ::SiteSetting.mailgun_api_key
+      token = params[:token].to_s
+      timestamp = params[:timestamp].to_s
+      signature = params[:signature].to_s
+      return false if key.blank? || token.size != 50
+      return false if (Time.at(timestamp.to_i) - Time.now).abs > 12.hours.to_i
+
+      expected = ::OpenSSL::HMAC.hexdigest("SHA256", key, "#{timestamp}#{token}")
+      return false if !::ActiveSupport::SecurityUtils.secure_compare(signature, expected)
+
+      # Each token once, for as long as the timestamp window. The same mail
+      # twice is also dropped by Email::Receiver via its Message-ID.
+      replay_key = "rumx_mailgun_inbound_#{token}"
+      return false if !::Discourse.redis.setnx(replay_key, 1)
+      ::Discourse.redis.expire(replay_key, 12.hours.to_i)
+      true
+    end
+  end
+
+  # Core's catch-all routes are GET only, so appending a POST is safe.
+  ::Discourse::Application.routes.append do
+    post "/rumx/mailgun/inbound-mime" => "rumx_mailgun_inbound#create"
   end
 end
