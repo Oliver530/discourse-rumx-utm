@@ -109,10 +109,17 @@ all three.
    (`forum+…` is rejected: without the key it equals `notification_email`),
    `manual_polling_enabled` on, then `reply_by_email_enabled`. Rollback:
    `reply_by_email_enabled` off AND point the Mailgun route back to the support
-   inbox — core keeps processing replies to reply keys already sent. Limits:
-   nginx in the container takes 10 MiB per request (≈ 6–7 MB of photos after
-   base64 + URL encoding); larger replies get 413 and Mailgun gives up after
-   8 hours. Rejections are visible under `/admin/email/rejected`.
+   inbox — core keeps processing replies to reply keys already sent. Size:
+   Mailgun posts the raw mail URL-encoded, and Rack caps such bodies at 4 MiB
+   (≈ 2.7 MB of photos); `RACK_QUERY_PARSER_BYTESIZE_LIMIT: "16777216"` in
+   `containers/app.yml` lifts that, so nginx's 15 MiB is the limit (≈ 10 MB of
+   photos). The env line takes effect only with `./launcher rebuild app`; a
+   destroy/start boots the last rebuilt image and undoes admin upgrades. A
+   reply over the limit gets 400/413, Mailgun retries for 8 hours and drops
+   it, and the member hears nothing: failed forwards show only in Mailgun's
+   logs, rejections by Discourse under `/admin/email/rejected`. After a change
+   to the controller or a core upgrade, run `script/check_mailgun_inbound.rb`
+   like `validate_live.rb`.
 
 ## Agent prompts (not in this repo)
 
