@@ -1,6 +1,6 @@
 # name: discourse-rumx-utm
 # about: Linkifies RXID codes to rumx.com (server-side, crawlable; viewer-locale aware client-side) + adds UTM to external links + keeps AI translations fresh + rule-based noindex for stale/thin topics + login entry point for anonymous visitors on members-only content + reply-by-email intake from Mailgun
-# version: 2.7.0
+# version: 2.7.1
 # authors: Oliver Gerhardt
 # url: https://github.com/Oliver530/discourse-rumx-utm
 
@@ -869,7 +869,9 @@ after_initialize do
     # 8-bit mail must not be rejected as invalid UTF-8 while params are parsed.
     param_encoding :create, "body-mime", Encoding::BINARY
 
-    skip_before_action :verify_authenticity_token
+    # raise: false — validate_live.rb evaluates this body a second time in a
+    # process that already booted the plugin; the second skip finds nothing.
+    skip_before_action :verify_authenticity_token, raise: false
     before_action :check_readonly_mode
     before_action :block_if_readonly_mode
 
